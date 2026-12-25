@@ -10,15 +10,15 @@
   "theme_color": "#0d0e12",
   "icons": [
     {
-      "src": "./friggitrice.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./friggitrice.png",
+      "sizes": "180x180",
+      "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./friggitrice.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./friggitrice.png",
+      "sizes": "512x512",
+      "type": "image/png",
       "purpose": "maskable"
     }
   ]
