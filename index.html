@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0d0e12" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="friggitrice.svg" />
   <link rel="icon" type="image/png" href="friggitrice.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="friggitrice.png" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,7 +19,6 @@
   <div class="bg-glow bg-glow-2"></div>
 
   <div class="app-shell">
-    <!-- HEADER -->
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon">
@@ -33,7 +31,7 @@
           <p class="subtitle">ZHAF-460AP • 6.0L • 1700W</p>
         </div>
       </div>
-      <button id="btnNotifyPerm" class="icon-btn" title="Attiva notifiche">
+      <button id="btnNotifyPerm" class="icon-btn" title="Attiva notifiche" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
           <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
@@ -41,9 +39,8 @@
       </button>
     </header>
 
-    <!-- MAIN VIEWS -->
     <main class="content">
-      <!-- TAB 1: RICETTE -->
+      <!-- RICETTE -->
       <section id="view-recipes" class="view active">
         <div class="search-box">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -53,31 +50,30 @@
         </div>
 
         <div class="chips" id="categoryChips">
-          <button class="chip active" data-cat="tutte">Tutte</button>
-          <button class="chip" data-cat="carne">Carne</button>
-          <button class="chip" data-cat="pesce">Pesce</button>
-          <button class="chip" data-cat="contorni">Contorni</button>
-          <button class="chip" data-cat="forno">Forno &amp; Dolci</button>
-          <button class="chip" data-cat="personalizzate">Mie Ricette</button>
+          <button class="chip active" data-cat="tutte" type="button">Tutte</button>
+          <button class="chip" data-cat="carne" type="button">Carne</button>
+          <button class="chip" data-cat="pesce" type="button">Pesce</button>
+          <button class="chip" data-cat="contorni" type="button">Contorni</button>
+          <button class="chip" data-cat="forno" type="button">Forno &amp; Dolci</button>
+          <button class="chip" data-cat="personalizzate" type="button">Mie Ricette</button>
         </div>
 
         <div id="recipesGrid" class="recipes-grid"></div>
 
-        <button id="fabAdd" class="fab" aria-label="Aggiungi ricetta">
+        <button id="fabAdd" class="fab" aria-label="Aggiungi ricetta" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
         </button>
       </section>
 
-      <!-- TAB 2: TIMER -->
+      <!-- TIMER -->
       <section id="view-timer" class="view">
         <div class="glass-card timer-card">
           <div class="timer-header">
             <span id="timerLabel">Timer Libero</span>
             <span id="timerTempBadge" class="badge">180°C</span>
           </div>
-
           <div class="ring-container">
             <svg class="progress-ring" viewBox="0 0 260 260">
               <circle class="ring-bg" cx="130" cy="130" r="112" />
@@ -88,43 +84,25 @@
               <div id="shakeIndicator" class="shake-pill hidden">Scuoti il cestello a metà!</div>
             </div>
           </div>
-
           <div class="timer-setters">
-            <div class="setter">
-              <label for="inputHours">Ore</label>
-              <input type="number" id="inputHours" min="0" max="5" value="0" />
-            </div>
-            <div class="setter">
-              <label for="inputMins">Min</label>
-              <input type="number" id="inputMins" min="0" max="59" value="20" />
-            </div>
-            <div class="setter">
-              <label for="inputSecs">Sec</label>
-              <input type="number" id="inputSecs" min="0" max="59" value="0" />
-            </div>
-            <div class="setter">
-              <label for="inputTemp">°C</label>
-              <input type="number" id="inputTemp" min="80" max="200" step="5" value="180" />
-            </div>
+            <div class="setter"><label for="inputHours">Ore</label><input type="number" id="inputHours" min="0" max="5" value="0" /></div>
+            <div class="setter"><label for="inputMins">Min</label><input type="number" id="inputMins" min="0" max="59" value="20" /></div>
+            <div class="setter"><label for="inputSecs">Sec</label><input type="number" id="inputSecs" min="0" max="59" value="0" /></div>
+            <div class="setter"><label for="inputTemp">°C</label><input type="number" id="inputTemp" min="80" max="200" step="5" value="180" /></div>
           </div>
-
           <div class="quick-row">
-            <button id="btnColdStart" class="pill-btn">+3 min a freddo</button>
-            <button id="btnReheat" class="pill-btn">Riscalda (150°C • 10m)</button>
-            <label class="toggle-shake">
-              <input type="checkbox" id="chkShake" checked />
-              <span>Avviso metà cottura</span>
-            </label>
+            <button id="btnColdStart" class="pill-btn" type="button">+3 min a freddo</button>
+            <button id="btnReheat" class="pill-btn" type="button">Riscalda (150°C • 10m)</button>
+            <label class="toggle-shake"><input type="checkbox" id="chkShake" checked /><span>Avviso metà cottura</span></label>
           </div>
-
           <div class="timer-actions">
-            <button id="btnTimerReset" class="btn secondary">Reset</button>
-            <button id="btnTimerStart" class="btn primary">Avvia</button>
+            <button id="btnTimerReset" class="btn secondary" type="button">Reset</button>
+            <button id="btnTimerStart" class="btn primary" type="button">Avvia</button>
           </div>
         </div>
       </section>
 
-      <!-- TAB 3: INFO & CONSIGLI -->
+      <!-- INFO & BACKUP -->
       <section id="view-info" class="view">
         <div class="glass-card info-card">
           <h2>Specifiche Passion ZHAF-460AP</h2>
@@ -137,71 +115,71 @@
         </div>
 
         <div class="glass-card info-card">
-          <h2>Consigli del Manuale</h2>
-          <ul class="tips-list">
-            <li><strong>Partenza a freddo:</strong> aggiungi 3 minuti al tempo di cottura se la friggitrice è ancora fredda.</li>
-            <li><strong>Scuotere a metà:</strong> agita gli ingredienti più piccoli a metà cottura per una doratura uniforme.</li>
-            <li><strong>Patatine ottimali:</strong> la quantità ideale per patatine croccanti è <strong>500 g</strong>. Aggiungi un filo d'olio su quelle fresche.</li>
-            <li><strong>Riscaldare:</strong> imposta <strong>150°C per massimo 10 minuti</strong>.</li>
-            <li><strong>Torte e quiche:</strong> usa una teglia o una pirofila dentro il cestello per torte o cibi fragili/ripieni.</li>
-            <li><strong>Pasta sfoglia:</strong> quella pronta cuoce in meno tempo rispetto a quella fatta in casa.</li>
-          </ul>
+          <h2>Backup famiglia (locale)</h2>
+          <p class="backup-hint">Esporta le ricette in JSON e inviale su WhatsApp per importarle sull'altro telefono.</p>
+          <div class="backup-actions">
+            <button id="btnExportJson" class="btn secondary" type="button">Esporta JSON</button>
+            <label class="btn primary picker-btn" for="importJsonInput">Importa JSON</label>
+            <input id="importJsonInput" type="file" accept="application/json,.json" class="sr-only" />
+          </div>
         </div>
 
         <div class="glass-card info-card warn-card">
           <h2>Pulizia e Manutenzione</h2>
           <ul class="tips-list">
             <li>Scollega la spina e lascia raffreddare prima di pulire.</li>
-            <li><strong>Non usare</strong> utensili metallici o spugne abrasive per non danneggiare il rivestimento antiaderente.</li>
+            <li><strong>Non usare</strong> utensili metallici o spugne abrasive.</li>
           </ul>
         </div>
       </section>
     </main>
 
-    <!-- BOTTOM NAV -->
     <nav class="bottom-nav">
-      <button class="nav-btn active" data-target="view-recipes">
+      <button class="nav-btn active" data-target="view-recipes" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
           <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
         </svg>
         <span>Ricette</span>
       </button>
-      <button class="nav-btn" data-target="view-timer">
+      <button class="nav-btn" data-target="view-timer" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="13" r="8"/>
-          <path d="M12 9v4l2 2"/>
-          <path d="M9 2h6"/>
+          <circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/>
         </svg>
         <span>Timer</span>
       </button>
-      <button class="nav-btn" data-target="view-info">
+      <button class="nav-btn" data-target="view-info" type="button">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="10"/>
-          <line x1="12" y1="16" x2="12" y2="12"/>
-          <line x1="12" y1="8" x2="12.01" y2="8"/>
+          <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
         </svg>
         <span>Info</span>
       </button>
     </nav>
   </div>
 
-  <!-- MODAL DETTAGLIO RICETTA -->
-  <div id="detailModal" class="modal hidden">
-    <div class="modal-backdrop"></div>
+  <!-- MODAL DETTAGLIO -->
+  <div id="detailModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="detailModal"></div>
     <div class="modal-sheet glass-card">
-      <div class="modal-handle"></div>
+      <div class="modal-head">
+        <div class="modal-handle"></div>
+        <button class="modal-x" type="button" data-close="detailModal" aria-label="Chiudi">✕</button>
+      </div>
       <div id="detailContent"></div>
     </div>
   </div>
 
-  <!-- MODAL AGGIUNGI RICETTA -->
-  <div id="addModal" class="modal hidden">
-    <div class="modal-backdrop"></div>
+  <!-- MODAL CREA / MODIFICA -->
+  <div id="editorModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close="editorModal"></div>
     <div class="modal-sheet glass-card">
-      <div class="modal-handle"></div>
-      <h2 class="modal-title">Nuova Ricetta</h2>
-      <form id="addRecipeForm" class="form-grid">
+      <div class="modal-head">
+        <div class="modal-handle"></div>
+        <button class="modal-x" type="button" data-close="editorModal" aria-label="Chiudi">✕</button>
+      </div>
+      <h2 class="modal-title" id="editorTitle">Nuova Ricetta</h2>
+      <form id="recipeForm" class="form-grid">
+        <input type="hidden" id="editId" />
         <label class="full">
           Nome ricetta
           <input type="text" id="rName" required placeholder="Es. Polpette croccanti" />
@@ -231,25 +209,29 @@
           <input type="checkbox" id="rShake" checked />
           <span>Scuotere il cestello a metà cottura</span>
         </label>
-        <label class="full">
-          Immagine (opzionale)
-          <input type="file" id="rImage" accept="image/*" />
-        </label>
+        <div class="full image-picker">
+          <div class="image-preview" id="imagePreviewBox">
+            <span>Nessuna immagine selezionata</span>
+          </div>
+          <div class="image-picker-actions">
+            <label class="btn secondary picker-btn" for="rImage">Scegli foto</label>
+            <input type="file" id="rImage" accept="image/*" class="sr-only" />
+            <button type="button" id="btnRemoveImage" class="btn danger compact-btn hidden">Rimuovi foto</button>
+          </div>
+        </div>
         <label class="full">
           Note / Consigli
           <textarea id="rNotes" rows="2" placeholder="Es. Aggiungi un filo d'olio spray..."></textarea>
         </label>
         <div class="full form-actions">
-          <button type="button" id="btnCancelAdd" class="btn secondary">Annulla</button>
+          <button type="button" id="btnCancelEdit" class="btn secondary">Annulla</button>
           <button type="submit" class="btn primary">Salva</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- TOAST -->
   <div id="toast" class="toast hidden"></div>
-
   <script src="script.js"></script>
 </body>
 </html>
