@@ -1,0 +1,25 @@
+{
+  "name": "Passion AirFry — ZHAF-460AP",
+  "short_name": "Passion AirFry",
+  "description": "Ricette, timer con notifiche e consigli per la friggitrice ad aria Passion ZHAF-460AP (6.0L, 1700W).",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0c0d11",
+  "theme_color": "#0d0e12",
+  "icons": [
+    {
+      "src": "./friggitrice.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./friggitrice.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
