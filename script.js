@@ -1,4 +1,6 @@
 const STORAGE_KEY = "passion_airfry_recipes_v3";
+const SUPABASE_URL = "https://jcjqlswsrtvhwfwutdso.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_stK_njmTj6g-_AGGJ7wKUg_SP2pJopy";
 
 const DEFAULT_RECIPES = [
   { id: "pizza", name: "Pizza", category: "forno", weight: "15-20 cm", timeRange: "17-25 min", defaultMins: 21, tempRange: "180-200°C", defaultTemp: 190, shake: false, notes: "Aggiungi 3 min a freddo.", image: "", isDefault: true },
@@ -15,6 +17,13 @@ const DEFAULT_RECIPES = [
   { id: "salsicce", name: "Salsicce", category: "carne", weight: "400-600g", timeRange: "20-25 min", defaultMins: 22, tempRange: "190-200°C", defaultTemp: 195, shake: false, notes: "Evita tagli troppo grassi.", image: "", isDefault: true }
 ];
 
+const hasSupabaseConfig =
+  SUPABASE_URL.startsWith("https://") &&
+  SUPABASE_ANON_KEY.length > 20 &&
+  window.supabase;
+
+const sb = hasSupabaseConfig ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
 let recipes = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || [...DEFAULT_RECIPES];
 let activeCategory = "tutte";
 let searchQuery = "";
@@ -22,7 +31,42 @@ let draftImageData = "";
 
 const flameSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c.5 3.5-2.5 5-2.5 8a2.5 2.5 0 0 0 5 0c0-1.5-.8-2.6-.8-2.6s3.3 2.1 3.3 6.1a5 5 0 1 1-10 0C7 9 11 5.5 12 2z"/></svg>`;
 
-function saveRecipes() {
+function toDbRow(r) {
+  return {
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    weight: r.weight,
+    time_range: r.timeRange,
+    default_mins: r.defaultMins,
+    temp_range: r.tempRange,
+    default_temp: r.defaultTemp,
+    shake: Boolean(r.shake),
+    notes: r.notes || "",
+    image_url: r.image || "",
+    is_default: Boolean(r.isDefault),
+    updated_at: new Date().toISOString()
+  };
+}
+
+function fromDbRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    category: row.category,
+    weight: row.weight,
+    timeRange: row.time_range,
+    defaultMins: row.default_mins,
+    tempRange: row.temp_range,
+    defaultTemp: row.default_temp,
+    shake: Boolean(row.shake),
+    notes: row.notes || "",
+    image: row.image_url || "",
+    isDefault: Boolean(row.is_default)
+  };
+}
+
+function saveLocalRecipes() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
 }
 
@@ -32,6 +76,44 @@ function showToast(msg) {
   t.classList.remove("hidden");
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => t.classList.add("hidden"), 2500);
+}
+
+async function upsertCloudRecipe(recipe) {
+  saveLocalRecipes();
+  if (!sb) return;
+  const { error } = await sb.from("recipes").upsert(toDbRow(recipe), { onConflict: "id" });
+  if (error) showToast("Salvato in locale (sync DB in attesa)");
+}
+
+async function deleteCloudRecipe(id) {
+  saveLocalRecipes();
+  if (!sb) return;
+  const { error } = await sb.from("recipes").delete().eq("id", id);
+  if (error) showToast("Eliminato in locale (sync DB in attesa)");
+}
+
+async function syncFromCloud() {
+  if (!sb) return;
+  const { data, error } = await sb.from("recipes").select("*").order("updated_at", { ascending: false });
+  if (error) return;
+
+  if (!data || data.length === 0) {
+    await sb.from("recipes").upsert(recipes.map(toDbRow), { onConflict: "id" });
+    return;
+  }
+
+  recipes = data.map(fromDbRow);
+  saveLocalRecipes();
+  renderRecipes();
+}
+
+function subscribeRealtime() {
+  if (!sb) return;
+  sb.channel("recipes-family-sync")
+    .on("postgres_changes", { event: "*", schema: "public", table: "recipes" }, () => {
+      syncFromCloud();
+    })
+    .subscribe();
 }
 
 function renderRecipes() {
@@ -91,9 +173,9 @@ function openDetail(id) {
     switchTab("view-timer");
   };
   box.querySelector("#btnEditRecipe").onclick = () => { closeModal("detailModal"); openEditor(r); };
-  box.querySelector("#btnDeleteRecipe").onclick = () => {
+  box.querySelector("#btnDeleteRecipe").onclick = async () => {
     recipes = recipes.filter(x => x.id !== r.id);
-    saveRecipes();
+    await deleteCloudRecipe(r.id);
     renderRecipes();
     closeModal("detailModal");
     showToast("Ricetta eliminata");
@@ -141,19 +223,19 @@ document.getElementById("rImage").addEventListener("change", e => {
     const img = new Image();
     img.onload = () => {
       const canvas = document.createElement("canvas");
-      const max = 640;
+      const max = 480;
       const scale = Math.min(1, max / Math.max(img.width, img.height));
       canvas.width = Math.round(img.width * scale);
       canvas.height = Math.round(img.height * scale);
       canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-      updateImagePreview(canvas.toDataURL("image/jpeg", 0.78));
+      updateImagePreview(canvas.toDataURL("image/jpeg", 0.72));
     };
     img.src = reader.result;
   };
   reader.readAsDataURL(file);
 });
 
-document.getElementById("recipeForm").addEventListener("submit", e => {
+document.getElementById("recipeForm").addEventListener("submit", async e => {
   e.preventDefault();
   const existingId = document.getElementById("editId").value;
   const existing = recipes.find(x => x.id === existingId);
@@ -181,10 +263,10 @@ document.getElementById("recipeForm").addEventListener("submit", e => {
   } else {
     recipes.unshift(nextRecipe);
   }
-  saveRecipes();
+  await upsertCloudRecipe(nextRecipe);
   renderRecipes();
   closeModal("editorModal");
-  showToast("Salvato!");
+  showToast(sb ? "Salvato e sincronizzato!" : "Salvato in locale!");
 });
 
 document.getElementById("btnExportJson").addEventListener("click", () => {
@@ -202,12 +284,13 @@ document.getElementById("importJsonInput").addEventListener("change", e => {
   const file = e.target.files?.[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const parsed = JSON.parse(String(reader.result));
       if (!Array.isArray(parsed)) throw new Error("Formato non valido");
       recipes = parsed;
-      saveRecipes();
+      saveLocalRecipes();
+      if (sb) await sb.from("recipes").upsert(recipes.map(toDbRow), { onConflict: "id" });
       renderRecipes();
       showToast("Ricette importate!");
     } catch {
@@ -279,3 +362,5 @@ document.getElementById("btnNotifyPerm").onclick = async () => {
 
 renderRecipes();
 syncTimerInputs();
+syncFromCloud();
+subscribeRealtime();
