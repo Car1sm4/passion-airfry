@@ -470,3 +470,14 @@ html, body {
 }
 
 .hidden { display: none !important; }
+/* Forza leggibilità piena sul popover notifiche */
+.notify-wrap .glass-card.notify-popover,
+#notifyPopover {
+  background: #0f1117 !important;
+  background-image: linear-gradient(180deg, rgba(245, 158, 11, 0.14), rgba(15, 17, 23, 0.99) 45%) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid rgba(245, 158, 11, 0.45) !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.92) !important;
+  opacity: 1 !important;
+}
