@@ -1,7 +1,7 @@
 const STORAGE_KEY = "passion_airfry_recipes_v3";
 const SUPABASE_URL = "https://jcjqlswsrtvhwfwutdso.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_stK_njmTj6g-_AGGJ7wKUg_SP2pJopy";
-
+const VAPID_PUBLIC_KEY = "BILESZn2wzq7P__6DrLdclTDslIoGZt6vmh7Bqc_udlg6iBfIcZwqRV9Z5rGX5tvulhst__3ukfUBYirSD8AoC8";
 const DEFAULT_RECIPES = [
   { id: "pizza", name: "Pizza", category: "forno", weight: "15-20 cm", timeRange: "17-25 min", defaultMins: 21, tempRange: "180-200°C", defaultTemp: 190, shake: false, notes: "Aggiungi 3 min a freddo.", image: "", isDefault: true },
   { id: "patatine", name: "Patatine fritte", category: "contorni", weight: "500-600g", timeRange: "20-25 min", defaultMins: 22, tempRange: "180-200°C", defaultTemp: 190, shake: true, notes: "Ideale 500g con filo d'olio.", image: "", isDefault: true },
@@ -20,16 +20,63 @@ const DEFAULT_RECIPES = [
 const hasSupabaseConfig =
   SUPABASE_URL.startsWith("https://") &&
   SUPABASE_ANON_KEY.length > 20 &&
-  window.supabase;
+  Boolean(window.supabase);
 
 const sb = hasSupabaseConfig ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
 
-let recipes = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null") || [...DEFAULT_RECIPES];
+let recipes = readInitialRecipes();
 let activeCategory = "tutte";
 let searchQuery = "";
 let draftImageData = "";
+let knownRecipeIds = new Set(recipes.map(r => r.id));
+let initialCloudSyncDone = false;
 
 const flameSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2c.5 3.5-2.5 5-2.5 8a2.5 2.5 0 0 0 5 0c0-1.5-.8-2.6-.8-2.6s3.3 2.1 3.3 6.1a5 5 0 1 1-10 0C7 9 11 5.5 12 2z"/></svg>`;
+
+function readInitialRecipes() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    return Array.isArray(parsed) && parsed.length ? parsed : [...DEFAULT_RECIPES];
+  } catch (_) {
+    return [...DEFAULT_RECIPES];
+  }
+}
+
+function saveLocalRecipes() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
+  } catch (_) {}
+}
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  if (!t) return;
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.add("hidden"), 2500);
+}
+
+function parseMinutesInput(rawValue) {
+  const cleaned = String(rawValue || "").trim();
+  const matches = cleaned.match(/\d+/g);
+  if (!matches || matches.length === 0) {
+    return { defaultMins: 15, timeRange: "15 min" };
+  }
+  const nums = matches.map(n => Math.max(1, Math.min(300, parseInt(n, 10))));
+  const defaultMins = nums.length >= 2 ? Math.round((nums[0] + nums[1]) / 2) : nums[0];
+  const rangeCore = nums.length >= 2 && nums[0] !== nums[1] ? `${nums[0]}-${nums[1]}` : `${nums[0]}`;
+  const timeRange = /min/i.test(cleaned) ? cleaned : `${rangeCore} min`;
+  return { defaultMins, timeRange };
+}
 
 function toDbRow(r) {
   return {
@@ -66,16 +113,76 @@ function fromDbRow(row) {
   };
 }
 
-function saveLocalRecipes() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  return Uint8Array.from([...raw].map(ch => ch.charCodeAt(0)));
 }
 
-function showToast(msg) {
-  const t = document.getElementById("toast");
-  t.textContent = msg;
-  t.classList.remove("hidden");
-  clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => t.classList.add("hidden"), 2500);
+async function registerServiceWorker() {
+  if (!("serviceWorker" in navigator)) return null;
+  try {
+    return await navigator.serviceWorker.register("./sw.js");
+  } catch (_) {
+    return null;
+  }
+}
+
+async function showSystemNotification(type, title, body, url = "./index.html") {
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const reg = await navigator.serviceWorker?.ready.catch(() => null);
+  const options = {
+    body,
+    tag: `airfry-${type}`,
+    renotify: true,
+    silent: false,
+    icon: "./icona.png",
+    badge: "./icona.png",
+    data: { url, type }
+  };
+
+  if (reg?.showNotification) {
+    await reg.showNotification(title, options);
+  } else {
+    new Notification(title, options);
+  }
+}
+
+async function subscribePushIfConfigured() {
+  if (!VAPID_PUBLIC_KEY || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return null;
+  }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+    });
+  }
+  if (sb) {
+    await sb.from("push_subscriptions").upsert(
+      { endpoint: sub.endpoint, subscription: sub.toJSON(), updated_at: new Date().toISOString() },
+      { onConflict: "endpoint" }
+    );
+  }
+  return sub;
+}
+
+function buildCookingMessage(type) {
+  const label = document.getElementById("timerLabel")?.textContent || "Cottura";
+  const temp = document.getElementById("timerTempBadge")?.textContent || "180°C";
+  if (type === "shake") {
+    return {
+      title: `Scuoti: ${label}`,
+      body: `Metà cottura raggiunta (${temp}). Agita il cestello.`
+    };
+  }
+  return {
+    title: `Pronto: ${label}`,
+    body: `Timer completato a ${temp}. Controlla il cestello.`
+  };
 }
 
 async function upsertCloudRecipe(recipe) {
@@ -99,12 +206,23 @@ async function syncFromCloud() {
 
   if (!data || data.length === 0) {
     await sb.from("recipes").upsert(recipes.map(toDbRow), { onConflict: "id" });
+    initialCloudSyncDone = true;
     return;
   }
 
-  recipes = data.map(fromDbRow);
+  const mapped = data.map(fromDbRow);
+  const newlyAdded = initialCloudSyncDone ? mapped.filter(r => !knownRecipeIds.has(r.id)) : [];
+
+  recipes = mapped;
+  knownRecipeIds = new Set(recipes.map(r => r.id));
+  initialCloudSyncDone = true;
   saveLocalRecipes();
   renderRecipes();
+
+  if (newlyAdded.length === 1) {
+    const first = newlyAdded[0];
+    showSystemNotification("recipe", "Nuova ricetta condivisa", `${first.name} (${first.tempRange})`, "./index.html#view-recipes");
+  }
 }
 
 function subscribeRealtime() {
@@ -118,63 +236,81 @@ function subscribeRealtime() {
 
 function renderRecipes() {
   const grid = document.getElementById("recipesGrid");
+  if (!grid) return;
+
+  const q = searchQuery.trim().toLowerCase();
   const list = recipes.filter(r => {
     const matchCat = activeCategory === "tutte" || (activeCategory === "personalizzate" ? !r.isDefault : r.category === activeCategory);
-    const matchSearch = r.name.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchSearch = !q || r.name.toLowerCase().includes(q) || (r.notes || "").toLowerCase().includes(q);
     return matchCat && matchSearch;
   });
 
   grid.innerHTML = list.length ? list.map(r => `
-    <article class="recipe-card" data-id="${r.id}">
+    <article class="recipe-card" data-id="${escapeHtml(r.id)}">
       <div class="recipe-thumb">
-        ${r.image ? `<img src="${r.image}" alt="${r.name}" />` : flameSvg}
+        ${r.image ? `<img src="${escapeHtml(r.image)}" alt="${escapeHtml(r.name)}" />` : flameSvg}
         ${r.shake ? `<span class="shake-tag">Scuoti</span>` : ""}
       </div>
       <div class="recipe-body">
-        <h3>${r.name}</h3>
+        <h3>${escapeHtml(r.name)}</h3>
         <div class="recipe-meta">
-          <span class="meta-pill">${r.tempRange}</span>
-          <span class="meta-pill">${r.timeRange}</span>
-          <span class="meta-pill full">${r.weight}</span>
+          <span class="meta-pill">${escapeHtml(r.tempRange)}</span>
+          <span class="meta-pill">${escapeHtml(r.timeRange)}</span>
+          <span class="meta-pill full">${escapeHtml(r.weight)}</span>
         </div>
       </div>
     </article>
   `).join("") : `<p style="grid-column:1/-1;text-align:center;color:#9ca3af;padding:28px 0;">Nessuna ricetta trovata.</p>`;
 
-  grid.querySelectorAll(".recipe-card").forEach(card => card.addEventListener("click", () => openDetail(card.dataset.id)));
+  grid.querySelectorAll(".recipe-card").forEach(card => {
+    card.addEventListener("click", () => openDetail(card.dataset.id));
+  });
 }
 
-function closeModal(id) { document.getElementById(id).classList.add("hidden"); }
-document.querySelectorAll("[data-close]").forEach(el => el.addEventListener("click", () => closeModal(el.dataset.close)));
-document.addEventListener("keydown", e => { if (e.key === "Escape") ["detailModal", "editorModal"].forEach(closeModal); });
+function closeModal(id) {
+  document.getElementById(id)?.classList.add("hidden");
+}
+
+document.querySelectorAll("[data-close]").forEach(el => {
+  el.addEventListener("click", () => closeModal(el.dataset.close));
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") ["detailModal", "editorModal"].forEach(closeModal);
+});
 
 function openDetail(id) {
   const r = recipes.find(x => x.id === id);
   if (!r) return;
   const box = document.getElementById("detailContent");
   box.innerHTML = `
-    <div class="detail-img">${r.image ? `<img src="${r.image}" alt="${r.name}" />` : flameSvg}</div>
-    <h2 class="modal-title">${r.name}</h2>
+    <div class="detail-img">${r.image ? `<img src="${escapeHtml(r.image)}" alt="${escapeHtml(r.name)}" />` : flameSvg}</div>
+    <h2 class="modal-title">${escapeHtml(r.name)}</h2>
     <div class="detail-grid">
-      <div class="detail-stat"><span>Peso</span><strong>${r.weight}</strong></div>
-      <div class="detail-stat"><span>Temp</span><strong>${r.tempRange}</strong></div>
-      <div class="detail-stat"><span>Tempo</span><strong>${r.timeRange}</strong></div>
+      <div class="detail-stat"><span>Peso</span><strong>${escapeHtml(r.weight)}</strong></div>
+      <div class="detail-stat"><span>Temp</span><strong>${escapeHtml(r.tempRange)}</strong></div>
+      <div class="detail-stat"><span>Tempo</span><strong>${escapeHtml(r.timeRange)}</strong></div>
     </div>
-    <p class="detail-note"><strong>Scuotere a metà:</strong> ${r.shake ? "Sì" : "No"}<br>${r.notes || ""}</p>
+    <p class="detail-note"><strong>Scuotere a metà:</strong> ${r.shake ? "Sì" : "No"}<br>${escapeHtml(r.notes || "")}</p>
     <div class="detail-actions">
-      <button class="btn primary full" id="btnSendTimer" type="button">Imposta nel Timer (${r.defaultMins} min • ${r.defaultTemp}°C)</button>
+      <button class="btn primary full" id="btnSendTimer" type="button">Imposta nel Timer (${escapeHtml(String(r.defaultMins))} min • ${escapeHtml(String(r.defaultTemp))}°C)</button>
       <button class="btn secondary" id="btnEditRecipe" type="button">Modifica / Foto</button>
       <button class="btn danger" id="btnDeleteRecipe" type="button">Elimina</button>
     </div>
   `;
+
   box.querySelector("#btnSendTimer").onclick = () => {
     loadIntoTimer(r.name, 0, r.defaultMins, 0, r.defaultTemp, r.shake);
     closeModal("detailModal");
     switchTab("view-timer");
   };
-  box.querySelector("#btnEditRecipe").onclick = () => { closeModal("detailModal"); openEditor(r); };
+  box.querySelector("#btnEditRecipe").onclick = () => {
+    closeModal("detailModal");
+    openEditor(r);
+  };
   box.querySelector("#btnDeleteRecipe").onclick = async () => {
     recipes = recipes.filter(x => x.id !== r.id);
+    knownRecipeIds.delete(r.id);
     await deleteCloudRecipe(r.id);
     renderRecipes();
     closeModal("detailModal");
@@ -188,7 +324,7 @@ function updateImagePreview(src) {
   const box = document.getElementById("imagePreviewBox");
   const removeBtn = document.getElementById("btnRemoveImage");
   if (draftImageData) {
-    box.innerHTML = `<img src="${draftImageData}" alt="Anteprima" />`;
+    box.innerHTML = `<img src="${escapeHtml(draftImageData)}" alt="Anteprima" />`;
     removeBtn.classList.remove("hidden");
   } else {
     box.innerHTML = `<span>Nessuna immagine selezionata</span>`;
@@ -203,7 +339,7 @@ function openEditor(recipe = null) {
   document.getElementById("rCategory").value = recipe ? recipe.category : "carne";
   document.getElementById("rWeight").value = recipe ? recipe.weight : "";
   document.getElementById("rTemp").value = recipe ? recipe.tempRange : "180-200°C";
-  document.getElementById("rMins").value = recipe ? recipe.defaultMins : 18;
+  document.getElementById("rMins").value = recipe ? (recipe.timeRange || recipe.defaultMins) : 18;
   document.getElementById("rShake").checked = recipe ? recipe.shake : true;
   document.getElementById("rNotes").value = recipe ? recipe.notes || "" : "";
   document.getElementById("rImage").value = "";
@@ -213,7 +349,10 @@ function openEditor(recipe = null) {
 
 document.getElementById("fabAdd").onclick = () => openEditor(null);
 document.getElementById("btnCancelEdit").onclick = () => closeModal("editorModal");
-document.getElementById("btnRemoveImage").onclick = () => { document.getElementById("rImage").value = ""; updateImagePreview(""); };
+document.getElementById("btnRemoveImage").onclick = () => {
+  document.getElementById("rImage").value = "";
+  updateImagePreview("");
+};
 
 document.getElementById("rImage").addEventListener("change", e => {
   const file = e.target.files?.[0];
@@ -239,7 +378,7 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
   e.preventDefault();
   const existingId = document.getElementById("editId").value;
   const existing = recipes.find(x => x.id === existingId);
-  const mins = parseInt(document.getElementById("rMins").value, 10) || 15;
+  const { defaultMins, timeRange } = parseMinutesInput(document.getElementById("rMins").value);
   const tempRaw = document.getElementById("rTemp").value.trim() || "180°C";
   const tempNum = parseInt((tempRaw.match(/\d+/) || [180])[0], 10);
 
@@ -248,8 +387,8 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
     name: document.getElementById("rName").value.trim(),
     category: document.getElementById("rCategory").value,
     weight: document.getElementById("rWeight").value.trim(),
-    timeRange: existing && existing.defaultMins === mins ? existing.timeRange : `${mins} min`,
-    defaultMins: mins,
+    timeRange,
+    defaultMins,
     tempRange: tempRaw.includes("°") ? tempRaw : `${tempRaw}°C`,
     defaultTemp: tempNum,
     shake: document.getElementById("rShake").checked,
@@ -263,6 +402,7 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
   } else {
     recipes.unshift(nextRecipe);
   }
+  knownRecipeIds.add(nextRecipe.id);
   await upsertCloudRecipe(nextRecipe);
   renderRecipes();
   closeModal("editorModal");
@@ -289,6 +429,7 @@ document.getElementById("importJsonInput").addEventListener("change", e => {
       const parsed = JSON.parse(String(reader.result));
       if (!Array.isArray(parsed)) throw new Error("Formato non valido");
       recipes = parsed;
+      knownRecipeIds = new Set(recipes.map(r => r.id));
       saveLocalRecipes();
       if (sb) await sb.from("recipes").upsert(recipes.map(toDbRow), { onConflict: "id" });
       renderRecipes();
@@ -301,65 +442,159 @@ document.getElementById("importJsonInput").addEventListener("change", e => {
   e.target.value = "";
 });
 
-document.getElementById("searchInput").addEventListener("input", e => { searchQuery = e.target.value; renderRecipes(); });
-document.querySelectorAll("#categoryChips .chip").forEach(chip => chip.addEventListener("click", () => {
-  document.querySelectorAll("#categoryChips .chip").forEach(c => c.classList.remove("active"));
-  chip.classList.add("active");
-  activeCategory = chip.dataset.cat;
+document.getElementById("searchInput").addEventListener("input", e => {
+  searchQuery = e.target.value;
   renderRecipes();
-}));
+});
+
+document.querySelectorAll("#categoryChips .chip").forEach(chip => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll("#categoryChips .chip").forEach(c => c.classList.remove("active"));
+    chip.classList.add("active");
+    activeCategory = chip.dataset.cat;
+    renderRecipes();
+  });
+});
 
 function switchTab(id) {
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
-  document.getElementById(id).classList.add("active");
+  document.getElementById(id)?.classList.add("active");
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.target === id));
 }
-document.querySelectorAll(".nav-btn").forEach(btn => btn.addEventListener("click", () => switchTab(btn.dataset.target)));
+
+document.querySelectorAll(".nav-btn").forEach(btn => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.target));
+});
 
 const ring = document.getElementById("ringProgress");
 const circ = 2 * Math.PI * 112;
 ring.style.strokeDasharray = `${circ}`;
-let totalSec = 1200, remSec = 1200, timerId = null, halfFired = false;
+
+let totalSec = 1200;
+let remSec = 1200;
+let endAtMs = null;
+let halfAtMs = null;
+let timerId = null;
+let halfFired = false;
+
 const [iH, iM, iS, iT] = ["inputHours", "inputMins", "inputSecs", "inputTemp"].map(id => document.getElementById(id));
-const chkShake = document.getElementById("chkShake"), btnStart = document.getElementById("btnTimerStart");
+const chkShake = document.getElementById("chkShake");
+const btnStart = document.getElementById("btnTimerStart");
 
 function drawTimer() {
-  const h = Math.floor(remSec / 3600), m = Math.floor((remSec % 3600) / 60), s = remSec % 60;
+  const h = Math.floor(remSec / 3600);
+  const m = Math.floor((remSec % 3600) / 60);
+  const s = remSec % 60;
   document.getElementById("timeText").textContent = [h, m, s].map(v => String(v).padStart(2, "0")).join(":");
   ring.style.strokeDashoffset = `${circ * (1 - (totalSec ? remSec / totalSec : 0))}`;
   document.getElementById("timerTempBadge").textContent = `${iT.value || 180}°C`;
   document.getElementById("shakeIndicator").classList.toggle("hidden", !chkShake.checked);
 }
+
 function syncTimerInputs() {
   if (timerId) return;
   totalSec = (parseInt(iH.value, 10) || 0) * 3600 + (parseInt(iM.value, 10) || 0) * 60 + (parseInt(iS.value, 10) || 0);
-  remSec = totalSec; halfFired = false; drawTimer();
+  remSec = totalSec;
+  endAtMs = null;
+  halfAtMs = null;
+  halfFired = false;
+  drawTimer();
 }
+
 function loadIntoTimer(label, h, m, s, temp, shake) {
-  clearInterval(timerId); timerId = null; btnStart.textContent = "Avvia";
+  clearInterval(timerId);
+  timerId = null;
+  btnStart.textContent = "Avvia";
   document.getElementById("timerLabel").textContent = label;
-  iH.value = h; iM.value = m; iS.value = s; iT.value = temp; chkShake.checked = shake;
+  iH.value = h;
+  iM.value = m;
+  iS.value = s;
+  iT.value = temp;
+  chkShake.checked = shake;
   syncTimerInputs();
 }
+
+function tickTimer() {
+  if (!endAtMs) return;
+  const now = Date.now();
+  remSec = Math.max(0, Math.ceil((endAtMs - now) / 1000));
+  drawTimer();
+
+  if (chkShake.checked && !halfFired && halfAtMs && now >= halfAtMs && totalSec > 10) {
+    halfFired = true;
+    const msg = buildCookingMessage("shake");
+    showToast(msg.body);
+    showSystemNotification("shake", msg.title, msg.body, "./index.html#view-timer");
+  }
+
+  if (remSec <= 0) {
+    clearInterval(timerId);
+    timerId = null;
+    endAtMs = null;
+    halfAtMs = null;
+    btnStart.textContent = "Avvia";
+    const msg = buildCookingMessage("done");
+    showToast(msg.body);
+    showSystemNotification("done", msg.title, msg.body, "./index.html#view-timer");
+  }
+}
+
 [iH, iM, iS, iT, chkShake].forEach(el => el.addEventListener("input", syncTimerInputs));
-document.getElementById("btnColdStart").onclick = () => { iM.value = (parseInt(iM.value, 10) || 0) + 3; syncTimerInputs(); };
-document.getElementById("btnReheat").onclick = () => loadIntoTimer("Riscalda", 0, 10, 0, 150, false);
-document.getElementById("btnTimerReset").onclick = () => { clearInterval(timerId); timerId = null; btnStart.textContent = "Avvia"; syncTimerInputs(); };
-btnStart.onclick = () => {
-  if (timerId) { clearInterval(timerId); timerId = null; btnStart.textContent = "Avvia"; return; }
-  if (remSec <= 0) syncTimerInputs();
-  if (remSec <= 0) return;
-  btnStart.textContent = "Pausa";
-  timerId = setInterval(() => {
-    remSec--; drawTimer();
-    if (chkShake.checked && !halfFired && remSec === Math.floor(totalSec / 2) && totalSec > 10) { halfFired = true; showToast("Metà cottura! Scuoti il cestello"); }
-    if (remSec <= 0) { clearInterval(timerId); timerId = null; btnStart.textContent = "Avvia"; showToast("Cottura terminata!"); }
-  }, 1000);
+
+document.getElementById("btnColdStart").onclick = () => {
+  iM.value = (parseInt(iM.value, 10) || 0) + 3;
+  syncTimerInputs();
 };
-document.getElementById("btnNotifyPerm").onclick = async () => {
-  if ("Notification" in window) showToast(await Notification.requestPermission() === "granted" ? "Notifiche attivate!" : "Notifiche bloccate");
+document.getElementById("btnReheat").onclick = () => loadIntoTimer("Riscalda", 0, 10, 0, 150, false);
+document.getElementById("btnTimerReset").onclick = () => {
+  clearInterval(timerId);
+  timerId = null;
+  btnStart.textContent = "Avvia";
+  syncTimerInputs();
 };
 
+btnStart.onclick = () => {
+  if (timerId) {
+    clearInterval(timerId);
+    timerId = null;
+    endAtMs = null;
+    btnStart.textContent = "Avvia";
+    return;
+  }
+  if (remSec <= 0) syncTimerInputs();
+  if (remSec <= 0) return;
+
+  const now = Date.now();
+  endAtMs = now + remSec * 1000;
+  if (!halfAtMs) {
+    halfAtMs = now + Math.floor((totalSec * 1000) / 2);
+  }
+  btnStart.textContent = "Pausa";
+  timerId = setInterval(tickTimer, 500);
+  tickTimer();
+};
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && timerId) tickTimer();
+});
+
+document.getElementById("btnNotifyPerm").onclick = async () => {
+  if (!("Notification" in window)) {
+    showToast("Notifiche non supportate su questo browser");
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") {
+    showToast("Notifiche bloccate");
+    return;
+  }
+  await registerServiceWorker();
+  await subscribePushIfConfigured();
+  showToast("Notifiche attivate!");
+  showSystemNotification("test", "Passion AirFry", "Notifiche di sistema attive su questo dispositivo.", "./index.html");
+};
+
+registerServiceWorker();
 renderRecipes();
 syncTimerInputs();
 syncFromCloud();
