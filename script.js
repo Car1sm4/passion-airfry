@@ -79,7 +79,7 @@ function showToast(msg) {
   t.textContent = msg;
   t.classList.remove("hidden");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => t.classList.add("hidden"), 2500);
+  showToast._t = setTimeout(() => t.classList.add("hidden"), 3000);
 }
 
 function parseMinutesInput(rawValue) {
@@ -167,15 +167,28 @@ async function showSystemNotification(type, title, body, url = "./index.html") {
 }
 
 async function broadcastPushNotification(type, title, body, url = "./index.html#view-recipes") {
-  if (!sb) return false;
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return { ok: false, reason: "Configurazione Supabase mancante" };
+  }
   try {
-    const { data, error } = await sb.functions.invoke("send-push", {
-      body: { type, title, body, url }
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": SUPABASE_ANON_KEY,
+        "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+      },
+      body: JSON.stringify({ type, title, body, url })
     });
-    if (error) return false;
-    return Boolean(data);
-  } catch (_) {
-    return false;
+    const text = await res.text();
+    let parsed = null;
+    try { parsed = JSON.parse(text); } catch (_) {}
+    if (!res.ok) {
+      return { ok: false, reason: parsed?.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, data: parsed };
+  } catch (err) {
+    return { ok: false, reason: err?.message || "Errore di rete" };
   }
 }
 
@@ -338,7 +351,7 @@ async function syncFromCloud() {
 
   if (newlyAdded.length === 1) {
     const first = newlyAdded[0];
-    showSystemNotification("recipe", "È stata caricata una nuova ricetta", `${first.name} (${first.tempRange})`, "./index.html#view-recipes");
+    showSystemNotification("recipe", "Nuova ricetta aggiunta, tocca per visualizzarla", `${first.name} • ${first.tempRange}`, "./index.html#view-recipes");
   }
 }
 
@@ -529,13 +542,13 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
   closeModal("editorModal");
   showToast(sb ? "Salvato e sincronizzato!" : "Salvato in locale!");
 
-  if (isNewRecipe) {
-    await broadcastPushNotification(
-      "recipe",
-      "È stata caricata una nuova ricetta",
-      `${nextRecipe.name} • ${nextRecipe.tempRange} • ${nextRecipe.timeRange}`,
-      "./index.html#view-recipes"
-    );
+  const pushTitle = isNewRecipe
+    ? "Nuova ricetta aggiunta, tocca per visualizzarla"
+    : "Nuova ricetta modificata, tocca per visualizzarla";
+  const pushBody = `${nextRecipe.name} • ${nextRecipe.tempRange} • ${nextRecipe.timeRange}`;
+  const pushRes = await broadcastPushNotification("recipe", pushTitle, pushBody, "./index.html#view-recipes");
+  if (!pushRes.ok) {
+    showToast(`Push non inviata (${pushRes.reason})`);
   }
 });
 
@@ -735,13 +748,13 @@ document.addEventListener("click", e => {
 document.getElementById("btnEnablePush").onclick = enablePushNotifications;
 document.getElementById("btnDisablePush").onclick = disablePushNotifications;
 document.getElementById("btnTestRecipePush").onclick = async () => {
-  const ok = await broadcastPushNotification(
+  const res = await broadcastPushNotification(
     "recipe",
-    "È stata caricata una nuova ricetta",
+    "Nuova ricetta aggiunta, tocca per visualizzarla",
     "Test condiviso su tutti i dispositivi iscritti.",
     "./index.html#view-recipes"
   );
-  showToast(ok ? "Avviso inviato agli iscritti!" : "Errore invio push (controlla send-push)");
+  showToast(res.ok ? "Avviso inviato agli iscritti!" : `Errore push: ${res.reason}`);
 };
 
 registerServiceWorker().then(refreshNotifyUi);
