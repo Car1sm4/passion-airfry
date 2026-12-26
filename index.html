@@ -32,12 +32,29 @@
           <p class="subtitle">ZHAF-460AP • 6.0L • 1700W</p>
         </div>
       </div>
-      <button id="btnNotifyPerm" class="icon-btn" title="Attiva notifiche" type="button">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
-          <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
-        </svg>
-      </button>
+
+      <div class="notify-wrap">
+        <button id="btnNotifyPerm" class="icon-btn" title="Impostazioni notifiche" type="button" aria-expanded="false" aria-controls="notifyPopover">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+          <span id="notifyDot" class="notify-dot" aria-hidden="true"></span>
+        </button>
+
+        <div id="notifyPopover" class="notify-popover glass-card hidden" role="region" aria-label="Controllo notifiche">
+          <div class="notify-head">
+            <strong>Notifiche Push</strong>
+            <span id="notifyStatusBadge" class="notify-badge">Da attivare</span>
+          </div>
+          <p id="notifyStatusText" class="notify-desc">Ricevi avvisi per timer, scuotimento e nuove ricette condivise.</p>
+          <div class="notify-actions">
+            <button id="btnEnablePush" class="btn primary compact-btn" type="button">Attiva</button>
+            <button id="btnDisablePush" class="btn danger compact-btn" type="button">Disattiva</button>
+          </div>
+          <button id="btnTestRecipePush" class="btn secondary compact-btn full" type="button">Testa avviso nuova ricetta</button>
+        </div>
+      </div>
     </header>
 
     <main class="content">
@@ -113,6 +130,19 @@
             <div class="spec-item"><span>Tecnologia</span><strong>Fry Force 360°</strong></div>
             <div class="spec-item"><span>Programmi</span><strong>12-in-1 Touch</strong></div>
           </div>
+          <p class="info-note">
+            Per <strong>ZHAF-460AP</strong> non risulta un PDF ufficiale diretto in italiano; la famiglia tecnica è affine alla serie ZHAF-460 (es. ZHAF-460AS/MichelinO) con circolazione d'aria calda, spegnimento automatico e protezione surriscaldamento.
+          </p>
+        </div>
+
+        <div class="glass-card info-card">
+          <h2>Uso corretto e consigli</h2>
+          <ul class="tips-list">
+            <li>Lascia almeno <strong>20 cm</strong> di spazio libero su lati e retro e appoggia solo su superfici resistenti al calore.</li>
+            <li>Non superare il livello <strong>MAX</strong> del cestello e non versare olio libero direttamente nella vasca.</li>
+            <li>Per patatine fresche: ammollo 30 min, asciugatura e un filo d'olio spray; per riscaldare usa 150°C fino a 10 min.</li>
+            <li>Su iPhone, per le push reali apri l'app dalla <strong>Home</strong> (PWA) e gestisci stato/suoni da Impostazioni → Notifiche.</li>
+          </ul>
         </div>
 
         <div class="glass-card info-card">
@@ -128,8 +158,9 @@
         <div class="glass-card info-card warn-card">
           <h2>Pulizia e Manutenzione</h2>
           <ul class="tips-list">
-            <li>Scollega la spina e lascia raffreddare prima di pulire.</li>
-            <li><strong>Non usare</strong> utensili metallici o spugne abrasive.</li>
+            <li>Scollega la spina e lascia raffreddare completamente prima di pulire.</li>
+            <li><strong>Non usare</strong> utensili metallici, spugne abrasive o detergenti caustici.</li>
+            <li>Non immergere mai corpo macchina, cavo o spina in acqua.</li>
           </ul>
         </div>
       </section>

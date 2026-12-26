@@ -1,7 +1,9 @@
 const STORAGE_KEY = "passion_airfry_recipes_v3";
+const PUSH_OPT_OUT_KEY = "passion_airfry_push_disabled";
 const SUPABASE_URL = "https://jcjqlswsrtvhwfwutdso.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_stK_njmTj6g-_AGGJ7wKUg_SP2pJopy";
 const VAPID_PUBLIC_KEY = "BILESZn2wzq7P__6DrLdclTDslIoGZt6vmh7Bqc_udlg6iBfIcZwqRV9Z5rGX5tvulhst__3ukfUBYirSD8AoC8";
+
 const DEFAULT_RECIPES = [
   { id: "pizza", name: "Pizza", category: "forno", weight: "15-20 cm", timeRange: "17-25 min", defaultMins: 21, tempRange: "180-200°C", defaultTemp: 190, shake: false, notes: "Aggiungi 3 min a freddo.", image: "", isDefault: true },
   { id: "patatine", name: "Patatine fritte", category: "contorni", weight: "500-600g", timeRange: "20-25 min", defaultMins: 22, tempRange: "180-200°C", defaultTemp: 190, shake: true, notes: "Ideale 500g con filo d'olio.", image: "", isDefault: true },
@@ -45,6 +47,21 @@ function readInitialRecipes() {
 function saveLocalRecipes() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(recipes));
+  } catch (_) {}
+}
+
+function isPushOptedOut() {
+  try {
+    return localStorage.getItem(PUSH_OPT_OUT_KEY) === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
+function setPushOptedOut(disabled) {
+  try {
+    if (disabled) localStorage.setItem(PUSH_OPT_OUT_KEY, "1");
+    else localStorage.removeItem(PUSH_OPT_OUT_KEY);
   } catch (_) {}
 }
 
@@ -130,7 +147,7 @@ async function registerServiceWorker() {
 }
 
 async function showSystemNotification(type, title, body, url = "./index.html") {
-  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  if (isPushOptedOut() || !("Notification" in window) || Notification.permission !== "granted") return;
   const reg = await navigator.serviceWorker?.ready.catch(() => null);
   const options = {
     body,
@@ -149,10 +166,92 @@ async function showSystemNotification(type, title, body, url = "./index.html") {
   }
 }
 
-async function subscribePushIfConfigured() {
-  if (!VAPID_PUBLIC_KEY || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-    return null;
+async function broadcastPushNotification(type, title, body, url = "./index.html#view-recipes") {
+  if (!sb) return false;
+  try {
+    const { data, error } = await sb.functions.invoke("send-push", {
+      body: { type, title, body, url }
+    });
+    if (error) return false;
+    return Boolean(data);
+  } catch (_) {
+    return false;
   }
+}
+
+async function getCurrentPushSubscription() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return null;
+  const reg = await navigator.serviceWorker.ready.catch(() => null);
+  return reg?.pushManager.getSubscription().catch(() => null);
+}
+
+async function refreshNotifyUi() {
+  const btn = document.getElementById("btnNotifyPerm");
+  const badge = document.getElementById("notifyStatusBadge");
+  const text = document.getElementById("notifyStatusText");
+  const enableBtn = document.getElementById("btnEnablePush");
+  const disableBtn = document.getElementById("btnDisablePush");
+  if (!btn || !badge || !text) return;
+
+  const perm = "Notification" in window ? Notification.permission : "unsupported";
+  const sub = await getCurrentPushSubscription();
+  const active = perm === "granted" && Boolean(sub) && !isPushOptedOut();
+
+  btn.classList.toggle("is-active", active);
+  badge.classList.remove("on", "off");
+
+  if (perm === "unsupported") {
+    badge.textContent = "Non supportate";
+    text.textContent = "Questo browser non supporta le notifiche push.";
+    enableBtn.disabled = true;
+    disableBtn.disabled = true;
+    return;
+  }
+
+  if (perm === "denied") {
+    badge.textContent = "Bloccate";
+    badge.classList.add("off");
+    text.textContent = "Permesso bloccato nel telefono/browser. Riattivalo dalle Impostazioni.";
+    enableBtn.disabled = true;
+    disableBtn.disabled = true;
+    return;
+  }
+
+  if (active) {
+    badge.textContent = "Attive";
+    badge.classList.add("on");
+    text.textContent = "Dispositivo iscritto: ricevi avvisi anche a app chiusa.";
+    enableBtn.disabled = true;
+    disableBtn.disabled = false;
+  } else {
+    badge.textContent = "Disattivate";
+    badge.classList.add("off");
+    text.textContent = "Nessuna sottoscrizione push attiva su questo dispositivo.";
+    enableBtn.disabled = false;
+    disableBtn.disabled = true;
+  }
+}
+
+async function enablePushNotifications() {
+  if (!("Notification" in window)) {
+    showToast("Notifiche non supportate");
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") {
+    showToast("Notifiche bloccate");
+    await refreshNotifyUi();
+    return;
+  }
+
+  setPushOptedOut(false);
+  await registerServiceWorker();
+  if (!VAPID_PUBLIC_KEY || !("PushManager" in window)) {
+    showToast("VAPID mancante");
+    await refreshNotifyUi();
+    return;
+  }
+
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
@@ -161,13 +260,31 @@ async function subscribePushIfConfigured() {
       applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
     });
   }
+
   if (sb) {
     await sb.from("push_subscriptions").upsert(
       { endpoint: sub.endpoint, subscription: sub.toJSON(), updated_at: new Date().toISOString() },
       { onConflict: "endpoint" }
     );
   }
-  return sub;
+
+  await refreshNotifyUi();
+  showToast("Notifiche attivate!");
+  await showSystemNotification("test", "Passion AirFry", "Notifiche push attive su questo dispositivo.", "./index.html");
+}
+
+async function disablePushNotifications() {
+  setPushOptedOut(true);
+  const sub = await getCurrentPushSubscription();
+  if (sub) {
+    const endpoint = sub.endpoint;
+    await sub.unsubscribe().catch(() => {});
+    if (sb && endpoint) {
+      await sb.from("push_subscriptions").delete().eq("endpoint", endpoint);
+    }
+  }
+  await refreshNotifyUi();
+  showToast("Notifiche disattivate");
 }
 
 function buildCookingMessage(type) {
@@ -221,7 +338,7 @@ async function syncFromCloud() {
 
   if (newlyAdded.length === 1) {
     const first = newlyAdded[0];
-    showSystemNotification("recipe", "Nuova ricetta condivisa", `${first.name} (${first.tempRange})`, "./index.html#view-recipes");
+    showSystemNotification("recipe", "È stata caricata una nuova ricetta", `${first.name} (${first.tempRange})`, "./index.html#view-recipes");
   }
 }
 
@@ -276,7 +393,10 @@ document.querySelectorAll("[data-close]").forEach(el => {
 });
 
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape") ["detailModal", "editorModal"].forEach(closeModal);
+  if (e.key === "Escape") {
+    ["detailModal", "editorModal"].forEach(closeModal);
+    closeNotifyPopover();
+  }
 });
 
 function openDetail(id) {
@@ -378,6 +498,7 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
   e.preventDefault();
   const existingId = document.getElementById("editId").value;
   const existing = recipes.find(x => x.id === existingId);
+  const isNewRecipe = !existing;
   const { defaultMins, timeRange } = parseMinutesInput(document.getElementById("rMins").value);
   const tempRaw = document.getElementById("rTemp").value.trim() || "180°C";
   const tempNum = parseInt((tempRaw.match(/\d+/) || [180])[0], 10);
@@ -407,6 +528,15 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
   renderRecipes();
   closeModal("editorModal");
   showToast(sb ? "Salvato e sincronizzato!" : "Salvato in locale!");
+
+  if (isNewRecipe) {
+    await broadcastPushNotification(
+      "recipe",
+      "È stata caricata una nuova ricetta",
+      `${nextRecipe.name} • ${nextRecipe.tempRange} • ${nextRecipe.timeRange}`,
+      "./index.html#view-recipes"
+    );
+  }
 });
 
 document.getElementById("btnExportJson").addEventListener("click", () => {
@@ -578,23 +708,43 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && timerId) tickTimer();
 });
 
-document.getElementById("btnNotifyPerm").onclick = async () => {
-  if (!("Notification" in window)) {
-    showToast("Notifiche non supportate su questo browser");
-    return;
+const notifyBtn = document.getElementById("btnNotifyPerm");
+const notifyPopover = document.getElementById("notifyPopover");
+
+function closeNotifyPopover() {
+  notifyPopover?.classList.add("hidden");
+  notifyBtn?.setAttribute("aria-expanded", "false");
+}
+
+notifyBtn?.addEventListener("click", async e => {
+  e.stopPropagation();
+  const willOpen = notifyPopover.classList.contains("hidden");
+  if (willOpen) {
+    await refreshNotifyUi();
+    notifyPopover.classList.remove("hidden");
+    notifyBtn.setAttribute("aria-expanded", "true");
+  } else {
+    closeNotifyPopover();
   }
-  const perm = await Notification.requestPermission();
-  if (perm !== "granted") {
-    showToast("Notifiche bloccate");
-    return;
-  }
-  await registerServiceWorker();
-  await subscribePushIfConfigured();
-  showToast("Notifiche attivate!");
-  showSystemNotification("test", "Passion AirFry", "Notifiche di sistema attive su questo dispositivo.", "./index.html");
+});
+
+document.addEventListener("click", e => {
+  if (!e.target.closest(".notify-wrap")) closeNotifyPopover();
+});
+
+document.getElementById("btnEnablePush").onclick = enablePushNotifications;
+document.getElementById("btnDisablePush").onclick = disablePushNotifications;
+document.getElementById("btnTestRecipePush").onclick = async () => {
+  const ok = await broadcastPushNotification(
+    "recipe",
+    "È stata caricata una nuova ricetta",
+    "Test condiviso su tutti i dispositivi iscritti.",
+    "./index.html#view-recipes"
+  );
+  showToast(ok ? "Avviso inviato agli iscritti!" : "Errore invio push (controlla send-push)");
 };
 
-registerServiceWorker();
+registerServiceWorker().then(refreshNotifyUi);
 renderRecipes();
 syncTimerInputs();
 syncFromCloud();
