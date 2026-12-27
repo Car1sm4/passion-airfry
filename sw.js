@@ -1,114 +1,83 @@
-const CACHE_NAME = "passion-airfry-v4";
+const CACHE_NAME = "passion-airfry-v6";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./script.js",
   "./manifest.json",
-  "./icona.png",
-  "./icona.svg"
+  "./icona.png"
 ];
 
-const NOTIFICATION_PRESETS = {
-  shake: {
-    title: "Scuoti il cestello",
-    body: "Sei a metà cottura: agita il cestello per una doratura uniforme.",
-    vibrate: [200, 100, 200],
-    requireInteraction: true
-  },
-  done: {
-    title: "Cottura completata",
-    body: "La tua friggitrice ad aria ha finito il timer.",
-    vibrate: [350, 150, 350, 150, 350],
-    requireInteraction: true
-  },
-  recipe: {
-    title: "Nuova ricetta condivisa",
-    body: "È stata aggiunta o aggiornata una ricetta nella stanza.",
-    vibrate: [120, 80, 120],
-    requireInteraction: false
-  },
-  test: {
-    title: "Passion AirFry",
-    body: "Notifiche di sistema attive su questo dispositivo.",
-    vibrate: [150, 80, 150],
-    requireInteraction: false
-  }
-};
-
-self.addEventListener("install", (event) => {
+self.addEventListener("install", event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
+    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).catch(() => {})
   );
   self.skipWaiting();
 });
 
-self.addEventListener("activate", (event) => {
+self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    caches.keys().then(keys =>
+      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
     )
   );
   self.clients.claim();
 });
 
-self.addEventListener("fetch", (event) => {
-  const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
+self.addEventListener("fetch", event => {
+  if (event.request.method !== "GET") return;
   event.respondWith(
     fetch(event.request).catch(() => caches.match(event.request))
   );
 });
 
-self.addEventListener("push", (event) => {
-  let incoming = {};
+self.addEventListener("push", event => {
+  let payload = {
+    title: "Passion AirFry",
+    body: "Tocca per visualizzare",
+    url: "./index.html#view-recipes",
+    type: "recipe"
+  };
+
   if (event.data) {
     try {
-      incoming = event.data.json() || {};
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
     } catch (_) {
-      incoming = { body: event.data.text() || "" };
+      payload.body = event.data.text() || payload.body;
     }
   }
 
-  const kind = incoming.type || "test";
-  const preset = NOTIFICATION_PRESETS[kind] || NOTIFICATION_PRESETS.test;
-
-  const title = incoming.title || preset.title;
-  const body = incoming.body || preset.body;
-  const tag = incoming.tag || `airfry-${kind}`;
-  const url = incoming.url || "./index.html";
-
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag,
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      tag: `airfry-${payload.type || "recipe"}`,
       renotify: true,
-      silent: false,
       icon: "./icona.png",
       badge: "./icona.png",
-      vibrate: Array.isArray(incoming.vibrate) ? incoming.vibrate : preset.vibrate,
-      requireInteraction:
-        typeof incoming.requireInteraction === "boolean"
-          ? incoming.requireInteraction
-          : preset.requireInteraction,
-      data: { url, type: kind }
+      data: { url: payload.url || "./index.html#view-recipes" }
     })
   );
 });
 
-self.addEventListener("notificationclick", (event) => {
+self.addEventListener("notificationclick", event => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "./index.html";
+  const targetUrl = event.notification.data?.url || "./index.html#view-recipes";
 
   event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(clientList => {
+      for (const client of clientList) {
         if ("focus" in client) {
-          client.navigate(targetUrl).catch(() => {});
-          return client.focus();
+          client.focus();
+          if ("navigate" in client) {
+            return client.navigate(targetUrl);
+          }
+          return;
         }
       }
-      if (clients.openWindow) return clients.openWindow(targetUrl);
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
     })
   );
 });
