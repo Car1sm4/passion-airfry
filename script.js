@@ -333,6 +333,24 @@ async function deleteCloudRecipe(id) {
   if (error) showToast("Eliminato in locale (sync DB in attesa)");
 }
 
+function handleDeepLinkFromHash() {
+  const rawHash = (window.location.hash || "").replace(/^#/, "");
+  if (!rawHash) return;
+  const [viewPart, queryPart] = rawHash.split("&");
+  if (viewPart && document.getElementById(viewPart)) {
+    switchTab(viewPart);
+  }
+  if (queryPart) {
+    const params = new URLSearchParams(queryPart);
+    const recipeId = params.get("recipe");
+    if (recipeId && recipes.some(r => r.id === recipeId)) {
+      openDetail(recipeId);
+    }
+  }
+}
+
+window.addEventListener("hashchange", handleDeepLinkFromHash);
+
 async function syncFromCloud() {
   if (!sb) return;
   const { data, error } = await sb.from("recipes").select("*").order("updated_at", { ascending: false });
@@ -345,18 +363,12 @@ async function syncFromCloud() {
   }
 
   const mapped = data.map(fromDbRow);
-  const newlyAdded = initialCloudSyncDone ? mapped.filter(r => !knownRecipeIds.has(r.id)) : [];
-
   recipes = mapped;
   knownRecipeIds = new Set(recipes.map(r => r.id));
   initialCloudSyncDone = true;
   saveLocalRecipes();
   renderRecipes();
-
-  if (newlyAdded.length === 1) {
-    const first = newlyAdded[0];
-    showSystemNotification("recipe", "Nuova ricetta aggiunta, tocca per visualizzarla", `${first.name} • ${first.tempRange}`, "./index.html#view-recipes");
-  }
+  handleDeepLinkFromHash();
 }
 
 function subscribeRealtime() {
@@ -446,12 +458,25 @@ function openDetail(id) {
     openEditor(r);
   };
   box.querySelector("#btnDeleteRecipe").onclick = async () => {
+    const deletedName = r.name;
+    const deletedMeta = `${r.tempRange} • ${r.timeRange}`;
     recipes = recipes.filter(x => x.id !== r.id);
     knownRecipeIds.delete(r.id);
     await deleteCloudRecipe(r.id);
     renderRecipes();
     closeModal("detailModal");
     showToast("Ricetta eliminata");
+
+    const delTitle = `Ricetta "${deletedName}" eliminata • tocca per visualizzare`;
+    const delRes = await broadcastPushNotification(
+      "recipe-deleted",
+      delTitle,
+      deletedMeta,
+      "./index.html#view-recipes"
+    );
+    if (!delRes.ok) {
+      showToast(`Push eliminazione non inviata (${delRes.reason})`);
+    }
   };
   document.getElementById("detailModal").classList.remove("hidden");
 }
@@ -547,10 +572,11 @@ document.getElementById("recipeForm").addEventListener("submit", async e => {
   showToast(sb ? "Salvato e sincronizzato!" : "Salvato in locale!");
 
   const pushTitle = isNewRecipe
-    ? "Nuova ricetta aggiunta, tocca per visualizzarla"
-    : "Nuova ricetta modificata, tocca per visualizzarla";
-  const pushBody = `${nextRecipe.name} • ${nextRecipe.tempRange} • ${nextRecipe.timeRange}`;
-  const pushRes = await broadcastPushNotification("recipe", pushTitle, pushBody, "./index.html#view-recipes");
+    ? `Nuova ricetta "${nextRecipe.name}" aggiunta • tocca per visualizzare`
+    : `Ricetta "${nextRecipe.name}" aggiornata • tocca per visualizzare`;
+  const pushBody = `${nextRecipe.tempRange} • ${nextRecipe.timeRange}`;
+  const pushUrl = `./index.html#view-recipes&recipe=${encodeURIComponent(nextRecipe.id)}`;
+  const pushRes = await broadcastPushNotification("recipe", pushTitle, pushBody, pushUrl);
   if (!pushRes.ok) {
     showToast(`Push non inviata (${pushRes.reason})`);
   }
@@ -752,17 +778,19 @@ document.addEventListener("click", e => {
 document.getElementById("btnEnablePush").onclick = enablePushNotifications;
 document.getElementById("btnDisablePush").onclick = disablePushNotifications;
 document.getElementById("btnTestRecipePush").onclick = async () => {
+  const firstId = recipes[0]?.id || "pizza";
   const res = await broadcastPushNotification(
     "recipe",
-    "Nuova ricetta aggiunta, tocca per visualizzarla",
+    `Nuova ricetta "${recipes[0]?.name || "Pizza"}" aggiunta • tocca per visualizzare`,
     "Test condiviso su tutti i dispositivi iscritti.",
-    "./index.html#view-recipes"
+    `./index.html#view-recipes&recipe=${encodeURIComponent(firstId)}`
   );
   showToast(res.ok ? "Avviso inviato agli iscritti!" : `Errore push: ${res.reason}`);
 };
 
 registerServiceWorker().then(refreshNotifyUi);
 renderRecipes();
+handleDeepLinkFromHash();
 syncTimerInputs();
 syncFromCloud();
 subscribeRealtime();
