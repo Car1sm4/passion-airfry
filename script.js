@@ -3,6 +3,7 @@ const PUSH_OPT_OUT_KEY = "passion_airfry_push_disabled";
 const SUPABASE_URL = "https://jcjqlswsrtvhwfwutdso.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_stK_njmTj6g-_AGGJ7wKUg_SP2pJopy";
 const VAPID_PUBLIC_KEY = "BILESZn2wzq7P__6DrLdclTDslIoGZt6vmh7Bqc_udlg6iBfIcZwqRV9Z5rGX5tvulhst__3ukfUBYirSD8AoC8";
+const PUSH_FUNCTION_SLUG = "smooth-processor";
 
 const DEFAULT_RECIPES = [
   { id: "pizza", name: "Pizza", category: "forno", weight: "15-20 cm", timeRange: "17-25 min", defaultMins: 21, tempRange: "180-200°C", defaultTemp: 190, shake: false, notes: "Aggiungi 3 min a freddo.", image: "", isDefault: true },
@@ -79,7 +80,7 @@ function showToast(msg) {
   t.textContent = msg;
   t.classList.remove("hidden");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => t.classList.add("hidden"), 3000);
+  showToast._t = setTimeout(() => t.classList.add("hidden"), 3200);
 }
 
 function parseMinutesInput(rawValue) {
@@ -171,7 +172,7 @@ async function broadcastPushNotification(type, title, body, url = "./index.html#
     return { ok: false, reason: "Configurazione Supabase mancante" };
   }
   try {
-    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/${PUSH_FUNCTION_SLUG}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -275,10 +276,13 @@ async function enablePushNotifications() {
   }
 
   if (sb) {
-    await sb.from("push_subscriptions").upsert(
+    const { error } = await sb.from("push_subscriptions").upsert(
       { endpoint: sub.endpoint, subscription: sub.toJSON(), updated_at: new Date().toISOString() },
       { onConflict: "endpoint" }
     );
+    if (error) {
+      showToast("Errore salvataggio iscrizione DB");
+    }
   }
 
   await refreshNotifyUi();
